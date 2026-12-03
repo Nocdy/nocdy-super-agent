@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Super Agent 首版开发流程 · 从 Issue 到维护者合并 PR</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f5f5; color: #2d3142; }
+    main { width: 100%; max-width: 904px; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { display: block; width: 100%; min-width: 904px; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="diagram-container">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904 1048" role="img" aria-labelledby="super-agent-workflow-title super-agent-workflow-desc">
+      <title id="super-agent-workflow-title">Super Agent 首版开发流程 · 从 Issue 到维护者合并 PR</title>
+      <desc id="super-agent-workflow-desc">Bot 根据 Issue 建立需求工单。简单问题在原 Issue 下 @提出者，用户简答后唤醒 Spec Agent。用户在 code-visual 问题工单审阅并交回文档。需求范围、业务规则或验收标准改变时，用户在原问题工单复核差异。只改措辞或排版，Spec Agent 可直接定稿。独立验收 Agent 按当前 Spec 检查最新提交，在 PR 中写明验收结论，附上案例测试、代码审查和安全审查的证据。实现偏离 Spec 时，主 Agent 派开发 Agent 修复。Spec 遗漏或冲突时，先派 Spec Agent 按既定规则澄清、复核，再交开发 Agent。两路返工均更新原 PR 并重新验收。主 Agent 可另开关联 Issue 并 @用户，由 Bot 接手，或由用户决定挂起或再次澄清。若关联 Issue 影响当前 Spec 的验收，即使挂起，原 PR 仍须等待问题解决并重新验收通过。独立改进单独跟进。原 PR 验收通过后，由仓库维护者手动合并。</desc>
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+          <path d="M0 0 L8 4 L0 8 Z" fill="#4f5d75"/>
+        </marker>
+        <style>
+          text { font-family: Geist, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; fill: #2d3142; }
+          .meta { font-size: 14px; font-weight: 600; fill: #4f5d75; }
+          .brand { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; letter-spacing: 2px; font-weight: 600; }
+          .headline { font-family: "Instrument Serif", "Songti SC", "STSong", serif; font-size: 38px; font-weight: 600; }
+          .name { font-size: 23px; font-weight: 600; }
+          .detail { font-size: 16px; fill: #4f5d75; }
+          .caption { font-size: 15px; fill: #4f5d75; }
+          .action { fill: #fff; stroke: #bfc0c0; stroke-width: 1.4; }
+          .side { fill: #ececec; stroke: #bfc0c0; stroke-width: 1.4; }
+          .edge { fill: none; stroke: #4f5d75; stroke-width: 1.8; stroke-linejoin: round; }
+          .back { stroke-dasharray: 5 4; }
+        </style>
+      </defs>
+      <rect width="904" height="1048" fill="#f5f5f5"/>
+      <text class="brand" x="52" y="36">SUPER AGENT</text>
+      <text class="meta" x="852" y="36" text-anchor="end">首版开发流程</text>
+      <text class="headline" x="50" y="86">从 Issue 到维护者合并 PR</text>
+      <line x1="52" y1="106" x2="852" y2="106" stroke="#bfc0c0"/>
+
+      <!-- Intake, two clarification channels, and the PR review loop. -->
+      <path class="edge" d="M304 160 H489" marker-end="url(#arrow)"/>
+      <path class="edge" d="M672 196 V221" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M492 248 H307" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M304 284 H489" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M492 360 H307" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M304 400 H489" marker-end="url(#arrow)"/>
+      <path class="edge" d="M672 424 V485" marker-end="url(#arrow)"/>
+      <g transform="translate(0 88)">
+      <path class="edge" d="M672 484 V533" marker-end="url(#arrow)"/>
+      <path class="edge" d="M672 628 V653" marker-end="url(#arrow)"/>
+      <path class="edge" d="M672 728 V773" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M584 692 H368 Q360 692 360 684 V584 Q360 576 352 576 H307" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M220 532 V450 Q220 442 228 442 H489" marker-end="url(#arrow)"/>
+      </g>
+      <path class="edge back" d="M140 620 V472 Q140 464 148 464 H532 Q540 464 540 456 V427" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M180 708 V801" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M492 644 H307" marker-end="url(#arrow)"/>
+      <path class="edge back" d="M432 956 H820 Q828 956 828 948 V719" marker-end="url(#arrow)"/>
+
+      <g text-anchor="middle" class="caption">
+        <rect x="332" y="220" width="132" height="22" fill="#f5f5f5"/>
+        <text x="398" y="236">简单问题</text>
+        <rect x="332" y="256" width="132" height="22" fill="#f5f5f5"/>
+        <text x="398" y="272">答复后唤醒</text>
+        <rect x="316" y="332" width="164" height="22" fill="#f5f5f5"/>
+        <text x="398" y="348">送审文档或提交差异</text>
+        <rect x="316" y="372" width="164" height="22" fill="#f5f5f5"/>
+        <text x="398" y="388">交回审阅版本并唤醒</text>
+      </g>
+      <g text-anchor="middle" class="caption" transform="translate(0 88)">
+        <rect x="268" y="414" width="176" height="22" fill="#f5f5f5"/>
+        <text x="356" y="430">实现偏离 Spec</text>
+        <rect x="380" y="664" width="184" height="22" fill="#f5f5f5"/>
+        <text x="472" y="680">否，报告失败原因和证据</text>
+      </g>
+      <g class="caption">
+        <rect x="244" y="436" width="184" height="22" fill="#f5f5f5"/>
+        <text x="336" y="452" text-anchor="middle">Spec 有遗漏或冲突</text>
+        <rect x="190" y="742" width="148" height="22" fill="#f5f5f5"/>
+        <text x="196" y="759">可另开 Issue 跟进</text>
+        <rect x="328" y="616" width="140" height="22" fill="#f5f5f5"/>
+        <text x="398" y="632" text-anchor="middle">另有独立改进</text>
+        <rect x="520" y="928" width="220" height="22" fill="#f5f5f5"/>
+        <text x="630" y="944" text-anchor="middle">阻塞问题解决后，复验原 PR</text>
+      </g>
+      <g class="caption" transform="translate(0 88)">
+        <rect x="682" y="345" width="202" height="48" fill="#f5f5f5"/>
+        <text x="688" y="363">范围和验收标准明确，</text>
+        <text x="688" y="384">待决事项已清，定稿交付</text>
+        <rect x="682" y="488" width="178" height="42" fill="#f5f5f5"/>
+        <text x="688" y="505">首次提交 PR</text>
+        <text x="688" y="525">返工更新同一个 PR</text>
+        <rect x="682" y="738" width="120" height="24" fill="#f5f5f5"/>
+        <text x="688" y="756">通过，待合并</text>
+      </g>
+
+      <!-- Participants and activities. -->
+      <rect x="56" y="136" width="248" height="48" rx="24" fill="#ececec" stroke="#4f5d75" stroke-width="1.4"/>
+      <text class="name" x="180" y="168" text-anchor="middle">用户提出 Issue</text>
+
+      <rect class="action" x="492" y="124" width="360" height="72" rx="6"/>
+      <text class="meta" x="512" y="147">super-agent-bot · 主 Agent</text>
+      <text class="name" x="512" y="179">建需求工单，派给 Spec Agent</text>
+
+      <rect class="action" x="492" y="224" width="360" height="200" rx="6"/>
+      <text class="meta" x="512" y="250">Spec Agent</text>
+      <text class="name" x="512" y="282">编写需求与验收标准</text>
+      <text class="detail" x="512" y="308">可用 OpenSpec、Superpowers、grill-me</text>
+      <line x1="512" y1="328" x2="832" y2="328" stroke="#bfc0c0"/>
+      <text class="meta" x="512" y="349">对照用户上次审核的版本</text>
+      <text class="detail" x="512" y="372">需求范围、业务规则或验收标准有变，</text>
+      <text class="detail" x="512" y="392">回原问题工单，请用户复核差异。</text>
+      <text class="detail" x="512" y="414">只改措辞或排版，可直接定稿。</text>
+
+      <rect class="side" x="56" y="224" width="248" height="84" rx="6"/>
+      <text class="meta" x="76" y="247">GitHub · 原 Issue</text>
+      <text class="name" x="76" y="274">Bot @提出者</text>
+      <text class="detail" x="76" y="297">用户在评论里直接回答</text>
+
+      <rect class="side" x="56" y="336" width="248" height="88" rx="6"/>
+      <text class="meta" x="76" y="359">code-visual · 问题工单</text>
+      <text class="name" x="76" y="388">用户修改、审核文档</text>
+      <text class="detail" x="76" y="413">首审看文档，复审只看差异</text>
+
+      <g transform="translate(0 88)">
+      <rect class="action" x="492" y="400" width="360" height="84" rx="6"/>
+      <text class="meta" x="512" y="423">开发 Agent</text>
+      <text class="name" x="512" y="451">按 Spec 实现或修复</text>
+      <text class="detail" x="512" y="473">可用 omo 等开发插件</text>
+
+      <rect class="action" x="492" y="536" width="360" height="92" rx="6"/>
+      <text class="meta" x="512" y="555">独立验收 Agent · 按当前 Spec 验收最新提交</text>
+      <text class="name" x="512" y="582">在 PR 中写明验收结论</text>
+      <text class="detail" x="512" y="612">附案例测试、代码审查和安全审查的证据</text>
+
+      <rect class="side" x="56" y="532" width="248" height="88" rx="6"/>
+      <text class="meta" x="76" y="556">主 Agent</text>
+      <text class="name" x="76" y="584">根据验收结果派工</text>
+      <text class="detail" x="76" y="608">返工时附上失败证据</text>
+
+      <polygon points="672,656 760,692 672,728 584,692" stroke="#bf4520" stroke-width="1.8" fill="#f9ece6"/>
+      <text x="672" y="698" font-size="18" font-weight="600" text-anchor="middle">验收通过？</text>
+
+      <rect x="536" y="776" width="272" height="48" rx="24" fill="#2d3142"/>
+      <text x="672" y="807" text-anchor="middle" style="fill:#fff;font-size:21px;font-weight:600">仓库维护者手动合并 PR</text>
+      </g>
+
+      <rect class="side" x="56" y="804" width="376" height="208" rx="6"/>
+      <text class="meta" x="76" y="828">GitHub · 关联原需求工单和 PR</text>
+      <text class="name" x="76" y="859">新建 Issue 并 @用户</text>
+      <text class="detail" x="76" y="883">Bot 接手，或由用户决定挂起、再次澄清</text>
+      <line x1="76" y1="901" x2="412" y2="901" stroke="#bfc0c0"/>
+      <text class="meta" x="76" y="927">按当前 Spec 的验收标准判断</text>
+      <text class="detail" x="76" y="960">影响本次验收，挂起期间原 PR 仍须等待</text>
+      <text class="detail" x="76" y="990">独立改进单独跟进，原 PR 验收通过即可合并</text>
+    </svg>
+  </div>
+</main>
+</body>
+</html>

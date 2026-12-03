@@ -6,7 +6,11 @@
 
 ![从 Issue 到维护者合并 PR](docs/design/super-agent-workflow.png)
 
-用户在原 Issue 回复简单问题，或到 code-visual 的问题工单修改和审核文档。独立验收 Agent 在原 PR 写明结论，附案例测试、代码审查和安全审查证据。主 Agent 按失败原因将工作交回开发 Agent 或 Spec Agent。最终由仓库维护者合并。
+[查看流程图 HTML 原稿](docs/design/super-agent-workflow.html)
+
+授权用户的开发需求直接建单。外部提出者的需求由维护者在原 Issue 确认受理后建单。提出者可在原 Issue 回答发给自己的澄清，也可在 code-visual 的问题工单中修改、审核并交回分给自己的文档。查看完整决策时间线和内部证据，需要维护者针对该提出者和这张需求工单单独授权。
+
+验收 Agent 按当前 Spec 和 PR 最新提交检查案例测试、代码审查和安全审查，在公开 PR 逐项给出结论和脱敏理由。实现偏差交开发 Agent 修复，Spec 遗漏或冲突先交 Spec Agent 澄清，两条路径都更新原 PR 后复验。工具故障导致证据不齐时，验收 Agent 在原 Issue 标记挂起，主 Agent 指派修复。修复交回后，由验收 Agent 复验并更新原 Issue 和 PR。验收通过后由仓库维护者手动合并。
 
 ## 变更文档
 

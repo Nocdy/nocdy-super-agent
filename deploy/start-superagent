@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+umask 077
+profile="$DSH_HOME/profiles/superagent"
+if [ ! -f "$profile/.trial-installed" ]; then
+    if [ ! -d "$profile" ]; then
+        dsh superagent --from-default-profile web --dump-config > /dev/null
+    fi
+    dsh plugin --profile superagent add link:/opt/superagent
+    cp /opt/superagent-trial/profile.patch.yml "$profile/cordis.patch.yml"
+    touch "$profile/.trial-installed"
+fi
+# DSH validates the browser's Host header and requires its listener on loopback.
+# Docker publishes the forwarding port solely on the Mac's 127.0.0.1.
+socat TCP4-LISTEN:3083,reuseaddr,fork TCP4:127.0.0.1:3082 &
+exec dsh --profile superagent --no-open

@@ -1,0 +1,4 @@
+#!/bin/sh
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+export GH_CONFIG_DIR=/home/node/.config/gh-agent
+exec /usr/bin/gh "$@"

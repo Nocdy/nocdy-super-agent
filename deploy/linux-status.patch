@@ -1,0 +1,18 @@
+--- a/scripts/dsh-superagent
++++ b/scripts/dsh-superagent
+@@ -58,7 +58,14 @@
+     for line in result.stdout.splitlines():
+         parts = line.split(None, 2)
+         if len(parts) == 3 and parts[0].isdigit():
+-            yield int(parts[0]), parts[1], parts[2].split()
++            pid, name = int(parts[0]), parts[1]
++            # Linux Node 24 can report MainThread instead of its executable name.
++            if name == 'MainThread':
++                try:
++                    name = (Path('/proc') / str(pid) / 'exe').readlink().name
++                except OSError:
++                    pass
++            yield pid, name, parts[2].split()
+ 
+ 
+ def running(pid, profile):

@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/deepseek-ai/dsh-superagent-prototype",
+  "commit": "8c32a9dc5d72c033816c6a8110b37f40cf94fba4",
+  "retrieved_on": "2026-11-18",
+  "checkout": "upstream",
+  "retrieval": "shallow clone, depth 1",
+  "layout": "vendored source tree with additional Chinese translations"
+}

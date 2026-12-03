@@ -1,0 +1,29 @@
+name: superagent-trial
+services:
+  superagent:
+    build:
+      context: .
+      dockerfile: runtime.Dockerfile
+    image: super-agent-lab/runtime:trial
+    init: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 90s
+    ports:
+      - "127.0.0.1:3082:3083"
+    environment:
+      HOME: /home/node
+      DSH_HOME: /home/node/.dsh
+      SUPERAGENT_LOCAL_MODEL_KEY: ollama-local
+      GIT_TERMINAL_PROMPT: "0"
+      TRIAL_GITHUB_REPOSITORY: ${TRIAL_GITHUB_REPOSITORY:-}
+      TRIAL_GITHUB_BOT: ${TRIAL_GITHUB_BOT:-}
+      TRIAL_GITHUB_OPERATOR: ${TRIAL_GITHUB_OPERATOR:-}
+    volumes:
+      - home:/home/node
+volumes:
+  home:
+    name: superagent-trial-home
+    external: true

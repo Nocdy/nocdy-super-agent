@@ -26,6 +26,7 @@
 !upstream/scripts/dsh-superagent
 !upstream/skills/dsh-superagent-feishu/SKILL.md
 !upstream/skills/dsh-superagent-github/SKILL.md
+!upstream/skills/dsh-superagent-spec-design/SKILL.md
 !upstream/src/admission.ts
 !upstream/src/app/api.ts
 !upstream/src/app/assessment.ts
@@ -65,6 +66,10 @@
 !upstream/src/app/views/text.ts
 !upstream/src/app/views/threads.ts
 !upstream/src/app/views/tickets.ts
+!upstream/src/app/workflow-access-page.ts
+!upstream/src/app/workflow-access.ts
+!upstream/src/app/workflow-runtime.ts
+!upstream/src/app/workflow-spec-transport.ts
 !upstream/src/client/api.ts
 !upstream/src/client/app.tsx
 !upstream/src/client/client.css
@@ -92,6 +97,7 @@
 !upstream/src/client/ticket.tsx
 !upstream/src/client/trigger.tsx
 !upstream/src/client/widgets.tsx
+!upstream/src/client/workflow-decisions.tsx
 !upstream/src/core/assignments.ts
 !upstream/src/core/engine.ts
 !upstream/src/core/errors.ts
@@ -107,9 +113,13 @@
 !upstream/src/core/replies.ts
 !upstream/src/core/stage.ts
 !upstream/src/core/tickets.ts
+!upstream/src/core/workflow-spec.ts
+!upstream/src/core/workflow-stages.ts
+!upstream/src/core/workflow.ts
 !upstream/src/deployment.ts
 !upstream/src/executor/background.ts
 !upstream/src/executor/dsh.ts
+!upstream/src/executor/workflow-role.ts
 !upstream/src/index.ts
 !upstream/src/infra/commands.ts
 !upstream/src/infra/environment.ts
@@ -137,5 +147,7 @@
 !upstream/src/sources/kind.ts
 !upstream/src/sources/poll.ts
 !upstream/src/sources/registry.ts
+!upstream/src/workflow/github.ts
+!upstream/src/workflow/pr.ts
 !upstream/tsconfig.json
 !upstream/tsdown.config.ts

@@ -1,4 +1,5 @@
 /** Domain model of a proactive agent: the concepts and their invariants, independent of any source, policy, or executor. */
+import type { Workflow, WorkflowDecision, WorkflowRole } from './workflow.ts'
 import type { Reason } from './reasons.ts'
 
 /** Actor identity in the source's own vocabulary; Policy decides which actors may originate work on that Source. */
@@ -155,6 +156,8 @@ export interface Evaluation {
 
 /** Thread aggregate: consistency boundary of eval, holder of subscriptions and decision history. */
 export interface Thread {
+  workflowLink?: {ticketId:string; finding:string; childId?:string}
+  workflowIntake?: { repository: string; issue: number; origin: string; proposer: string; decisions: WorkflowDecision[]; ticketId?: string }
   key: string
   ref: ThreadRef
   createdAt: string
@@ -216,6 +219,9 @@ export type AssignmentState = 'pending' | 'running' | 'ended'
 export type ReportState = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
 /** Binding between a ticket and one executor instance. */
 export interface Assignment {
+  role?: WorkflowRole
+  spec?: string
+  sha?: string
   id: string
   state: AssignmentState
   createdAt: string
@@ -275,6 +281,8 @@ export type TicketOutcome = 'completed' | 'merged' | 'closed' | 'dropped' | 'sto
 export interface Attention { id: string; question: string; triggerId?: string }
 /** Ticket aggregate: an authorized work item with its assignments, channels, thread bindings, and inputs. */
 export interface Ticket {
+  workflowParent?: {ticketId:string; finding:string; repository:string; issue:number}
+  workflow?: Workflow
   id: string
   title: string
   decisionId: string

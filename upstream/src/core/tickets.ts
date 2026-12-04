@@ -7,6 +7,7 @@ import type { Assignment, ChannelRef, Evaluation, Follow, Mandate, PolicyEffect,
 import type { AssessmentOutcome } from './ports.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
 import type { Replies } from './replies.ts'
+import { appendDecision, createWorkflow, type Workflow, type WorkflowRole } from './workflow.ts'
 import { canRetry } from './stage.ts'
 
 const sameChannel = (a: ChannelRef, b: ChannelRef): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -27,6 +28,7 @@ const STATUS_REQUEST = 'Report the current ticket status with orchestrator_repor
  * Intake, Evals, Assignments, and Engine delegate ticket and subscription mutations here.
  */
 export class Tickets extends EnginePart {
+  onLinkedCompletion?: (ticket:Ticket) => void
   constructor(options: EngineOptions, private readonly replies: Replies) { super(options) }
 
   /**
@@ -35,7 +37,7 @@ export class Tickets extends EnginePart {
    * gave the Eval its strength, or the Eval's last Trigger for an Eval recorded before `primary` existed.
    */
   create(id: string, decisionId: string, mandate: Mandate, evaluation: Pick<Evaluation, 'triggerIds' | 'primary'>,
-    outcome: Extract<AssessmentOutcome, { kind: 'accept' }>, at: string): void {
+    outcome: Extract<AssessmentOutcome, { kind: 'accept' }>, at: string, workflow?: Workflow): void {
     const { triggerIds } = evaluation
     // Fall back to the last trigger for Evals recorded before `primary` existed.
     const primary = this.repo.triggers.get(evaluation.primary ?? triggerIds.at(-1)!)
@@ -46,11 +48,26 @@ export class Tickets extends EnginePart {
       const channel = this.repo.triggers.get(triggerId)?.channel
       if (channel && !ticket.channels.some(item => sameChannel(item, channel))) ticket.channels.push(channel)
     }
+    const config = this.options.reviewedPr?.()
+    if (!workflow && config?.enabled && primary?.human && primary.source === 'github' && primary.meta.kind === 'issue'
+      && mandate.strength === 'explicit' && config.allowed(primary) && Number.isSafeInteger(primary.meta.number)) {
+      workflow = createWorkflow(config.repository, Number(primary.meta.number), primary.actor.id, config.bot, config.maintainer ?? config.repository.split('/')[0]!)
+    }
+    if (workflow && primary) {
+      ticket.workflow = workflow
+      const thread = this.thread(primary.threads[0]!)
+      thread.workflowIntake = { repository: workflow.repository, issue: workflow.issue, origin: primary.id,
+        proposer: workflow.proposer, decisions: thread.workflowIntake?.decisions ?? [], ticketId: id }
+      workflow.decisions.push(...thread.workflowIntake.decisions)
+      appendDecision(ticket, {eventId: decisionId, actor: 'main', rule: 'accepted', rationale: 'Development request authorized.',
+        outcome: 'accepted', inputs: triggerIds}, at)
+      this.repo.threads.save(thread)
+    }
     ticket = this.options.prepareTicket?.(ticket, outcome) ?? ticket
     const assignment = this.newAssignment(ticket)
     this.repo.tickets.save(ticket)
     for (const triggerId of triggerIds) for (const ref of this.repo.triggers.get(triggerId)?.threads ?? []) this.subscribe(id, ref)
-    if (outcome.acknowledgement && primary) this.replies.acknowledgeAccepted(id, primary, outcome.acknowledgement)
+    if (outcome.acknowledgement && primary) this.replies.acknowledgeAccepted(id, primary, workflow ? 'Accepted for specification and independent review.' : outcome.acknowledgement)
     this.options.executor.start(this.require(id), assignment)
     this.emit('ticket.created', { ticketId: id, decisionId, strength: mandate.strength })
   }
@@ -78,7 +95,7 @@ export class Tickets extends EnginePart {
     const closed = threadKey(thread)
     for (const ticket of this.repo.tickets.open()) {
       const follow = ticket.follows?.find(item => item.thread === closed && !item.closed)
-      if (!follow) continue
+      if (!follow || ticket.workflow) continue
       follow.closed = { at, outcome }
       this.repo.tickets.save(ticket)
       const done = this.followsDone(ticket)
@@ -251,7 +268,7 @@ export class Tickets extends EnginePart {
    */
   wake(ticketId: string): void {
     const ticket = this.repo.tickets.get(ticketId)
-    if (!ticket || liveTicket(ticket) || ticket.ended?.by === 'human' || !ticket.undelivered.length) return
+    if (!ticket || ticket.workflow || liveTicket(ticket) || ticket.ended?.by === 'human' || !ticket.undelivered.length) return
     const policy = this.policy()
     if (policy.paused) return
     if (!policy.revalidate(ticket.mandate)) { this.refuse(ticket); return }
@@ -357,6 +374,7 @@ export class Tickets extends EnginePart {
     // The Assignments the end stops end with it; the ticket's end says why.
     for (const assignment of stopping) { assignment.state = 'ended'; assignment.endedAt = at }
     this.repo.tickets.save(ticket)
+    if (ticket.workflowParent && by === 'executor' && (outcome === 'completed' || outcome === 'merged')) this.onLinkedCompletion?.(ticket)
     this.letGo(ticketId, waiting, left)
     this.emit('ticket.ended', { ticketId, by, outcome, ...why })
     for (const assignment of stopping) this.options.executor.stop(ticket, assignment, reason ?? outcome)
@@ -380,9 +398,36 @@ export class Tickets extends EnginePart {
   /** Add a pending Assignment; a failed delivery to the one before it no longer concerns the ticket. */
   private newAssignment(ticket: Ticket): Assignment {
     const assignment: Assignment = { id: key('assignment', ticket.id, String(ticket.assignments.length)), state: 'pending', createdAt: this.now() }
+    if (ticket.workflow) {
+      const flow = ticket.workflow
+      if (!flow.role) throw new Error('No role scheduled')
+      assignment.role = flow.role
+      assignment.spec = flow.spec?.delivered?.fingerprint
+      assignment.sha = flow.pr?.pull?.sha
+      flow.activeAssignmentId = assignment.id
+      appendDecision(ticket, {eventId: assignment.id, rule: 'dispatch', actor: 'main', assignmentId: assignment.id,
+        rationale: 'Assigned the next workflow role.', outcome: flow.role, inputs: [ticket.origin.triggerId]}, assignment.createdAt)
+    }
     ticket.assignments.push(assignment)
     delete ticket.delivery
     return assignment
+  }
+  /** End only the current role. Waits keep the root ticket open without an active worker. */
+  handoff(ticket: Ticket, next: WorkflowRole | undefined, reason: string): void {
+    const flow = ticket.workflow!
+    const previous = latestAssignment(ticket)
+    if (previous && previous.state !== 'ended') {
+      this.endAssignment(ticket, previous, reason)
+      this.options.executor.stop(ticket, previous, reason)
+    }
+    delete flow.activeAssignmentId
+    flow.role = next
+    ticket.updatedAt = this.now()
+    if (next) {
+      const assignment = this.newAssignment(ticket)
+      this.repo.tickets.save(ticket)
+      this.options.executor.start(ticket, assignment)
+    } else this.repo.tickets.save(ticket)
   }
   private endAssignment(ticket: Ticket, assignment: Assignment, reason: string): void {
     assignment.state = 'ended'; assignment.endedAt = this.now(); assignment.endedReason = reason

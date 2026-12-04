@@ -19,6 +19,7 @@ const TEXT = {
   empty: ['—', '—'],
   yes: ['是', 'Yes'],
   no: ['否', 'No'],
+  workflowDecisions: ['需求工作流决策', 'Issue workflow decisions'],
   'decision.accept': ['接单', 'Accept'],
   'decision.reopen': ['续做', 'Reopen'],
   'decision.stop': ['停止', 'Stop'],

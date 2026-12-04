@@ -7,6 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { key, liveTicket, type Ticket } from '../core/index.ts'
+import { roleInstructions, roleSession, verifyRoleSkills } from '../executor/workflow-role.ts'
 import { mandateInstructions, ticketOfSession } from '../executor/dsh.ts'
 import type { HealthEntry } from '../infra/health.ts'
 import { AgentDelivery, messageId } from './delivery.ts'
@@ -14,7 +15,7 @@ import type { Effects } from './effects.ts'
 import type { Variable } from './execution-environment.ts'
 import { RetryHealth } from './retry-health.ts'
 import { initializeRoleModel } from './role-models.ts'
-import { bundledSkills } from './skill-files.ts'
+import { bundledSkills, workflowSpecSkill } from './skill-files.ts'
 import { SKILL_PREFIX, type PromptVersion, type Prompts } from './prompts.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
@@ -153,6 +154,10 @@ export class Sessions {
     await ctx.sessionController.rename({ sessionId: id as SessionId, title })
     return result.agent
   }
+  /** Resolve configured role capabilities in the same injected scope that registered the agent's model-visible skills. */
+  async requireSkills(agent: Agent, required: string[], cwd: string): Promise<void> {
+    await verifyRoleSkills(this.bindings.get(agent)?.scope, required, cwd, this.host.lifetime)
+  }
   /** Returns whether `sessionId` already holds the message delivered under `requestId`, or `false` if the session does not exist. */
   async holds(sessionId: string, requestId: string): Promise<boolean> {
     const result = await this.ctx.sessionController.resolveAgent(sessionId as SessionId)
@@ -244,11 +249,18 @@ export class Sessions {
     binding.disposers.push(agent.ctx.systemPrompt.section({ name: 'dsh-superagent-policy', order: 9999, interpolate: false, text: context => {
       const version = this.promptFor(agent, context.signal !== undefined)
       const current = ticket && host.store.tickets.get(ticket.id)
+      if (current?.workflowParent) return 'Complete the assigned linked finding within the parent mandate. Use orchestrator_report to return your evidence. Only a repository maintainer merges. Never merge, enable auto-merge, or publish private evidence.'
+      const role = current?.assignments.find(item => item.role && roleSession(current.id,item) === agent.id)
+      if (role) return roleInstructions(role)
       const composed = host.prompts.compose(version.config, master ? 'orchestrator' : 'worker', current ? host.environment(current) : undefined)
       return `[dsh-superagent prompt revision ${version.revision}]\n${composed}\n${current ? mandateInstructions(current.mandate) : ''}`
     }, ...(master ? { complete: true } : {}) }))
     // A recreated skill scope (e.g. after the skills service restarts) starts empty, so reset `binding.skills` before rebinding.
     const skillScope = agent.ctx.inject(['skills'], scope => {
+      if (ticket?.assignments.some(item => item.role === 'spec' && roleSession(ticket.id,item) === agent.id)) {
+        scope.skills.register({name:workflowSpecSkill.name, description:workflowSpecSkill.description, content:workflowSpecSkill.content,
+          source:'runtime',resourceBase:{kind:'directory',path:dirname(workflowSpecSkill.path)}})
+      }
       binding.scope = scope
       binding.skills = undefined
       this.bindSkills(binding, host.prompts.current())
@@ -264,7 +276,7 @@ export class Sessions {
         agent.ctx.tools.guard(execution => noWait(execution, () => this.routed(agent))))
     } else {
       // An Executor Session keeps the profile's work tools it has, which DSH requires to be known; its own tools are not masked.
-      binding.disposers.push(...this.workOnly(agent, ticket!.id))
+      binding.disposers.push(...this.workOnly(agent, ticket!.id, agent.id))
     }
   }
   /**
@@ -286,12 +298,14 @@ export class Sessions {
    * (see the executor). Read inherited tools through the parent scope, which includes the preset's tools. The global view
    * misses preset tools; the agent's own view also includes local tools such as subagent, which restrict refuses to name.
    */
-  private workOnly(agent: Agent, ticketId: string): (() => void)[] {
+  private workOnly(agent: Agent, ticketId: string, worker?: string): (() => void)[] {
     const store = this.host.store
     const parent = scopeParentOf(agent)
     const allow = WORK_TOOLS.filter(name => agent.ctx.tools.get(name, parent))
-    return [agent.ctx.tools.restrict({ allow }), agent.ctx.tools.guard(() => {
+    return [agent.ctx.tools.restrict({ allow }), agent.ctx.tools.guard(call => {
       const current = store.tickets.get(ticketId)
+      if (current?.workflow && worker !== roleSession(current.id,current.assignments.find(item => item.id === current.workflow?.activeAssignmentId))
+        && call.name !== 'orchestrator_stage_report') return 'This workflow assignment has ended'
       return !current || !liveTicket(current) ? 'Ticket ended; new work needs a new authorized ticket' : undefined
     })]
   }
@@ -308,7 +322,7 @@ export class Sessions {
     }
     const ticketId = parent === undefined ? undefined : ticketOfSession(parent)
     if (ticketId === undefined || !this.host.store.tickets.get(ticketId)) return
-    this.bindings.set(agent, { disposers: this.workOnly(agent, ticketId), subagent: true })
+    this.bindings.set(agent, { disposers: this.workOnly(agent, ticketId,parent), subagent: true })
   }
   /** Register the skills of a prompt version in the agent's skill scope, in place of an earlier version's. */
   private bindSkills(binding: SessionBinding, version: PromptVersion): void {

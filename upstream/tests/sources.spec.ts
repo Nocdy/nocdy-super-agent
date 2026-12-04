@@ -1213,6 +1213,19 @@ describe('observing the GitHub repository', () => {
     })
     return calls
   }
+  it('discovers unmentioned external Issues for the opted-in workflow with ordinary issue observation disabled', async () => {
+    const h = host()
+    observe(h, { observeIssues: false, observeComments: false })
+    vi.stubEnv('SUPERAGENT_REVIEWED_PR', '1')
+    try {
+      h.store.set('github-stream:issues', { since: at(0), started: { issues: at(0) } })
+      repository(h, { issues: [issue(5, { body:'Please add pagination.',user:{login:'guest'},created_at:at(1),updated_at:at(1) })] })
+      await pollRound(h)
+      expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.actor.id,trigger.addressed]))
+        .toEqual([[5,'guest',undefined]])
+      expect(h.store.settings().sources.github?.config.observeIssues).toBe(false)
+    } finally {vi.unstubAllEnvs(); h.store.close()}
+  })
   it('takes in the new Issues and PRs from when it started observing them, and asks again with the ETag while nothing is newer',
     async () => {
     const h = host()

@@ -8,6 +8,7 @@ import { Assignments, type WorkerReport } from './assignments.ts'
 import { Evals, type Outcome } from './evals.ts'
 import { Intake, type ReceiveResult } from './intake.ts'
 import { Replies, type Reply, type ReplyRequest } from './replies.ts'
+import { WorkflowStages } from './workflow-stages.ts'
 import { Tickets } from './tickets.ts'
 
 export type { EngineOptions } from './part.ts'
@@ -22,6 +23,7 @@ export type { Reply, ReplyRequest } from './replies.ts'
  * effects through ports. Callers receive role-scoped `Pick` interfaces rather than the full engine.
  */
 export class Engine {
+  readonly workflow: WorkflowStages
   private readonly repo: Repositories
   private readonly replies: Replies
   private readonly tickets: Tickets
@@ -34,7 +36,9 @@ export class Engine {
     this.tickets = new Tickets(options, this.replies)
     this.assignments = new Assignments(options, this.tickets, this.replies)
     this.evals = new Evals(options, this.tickets)
-    this.intake = new Intake(options, this.tickets)
+    this.workflow = new WorkflowStages(options, this.tickets)
+    this.tickets.onLinkedCompletion = child => this.workflow.linkedCompletion(child)
+    this.intake = new Intake(options, this.tickets, (trigger, maintainer) => this.workflow.intake(trigger, maintainer))
   }
 
   // Sources
@@ -45,7 +49,7 @@ export class Engine {
    * and queue it for Eval on its primary Thread unless a ticket's worker decides it (see `followupOwners`).
    * Triggers that arrive while an Eval of that Thread runs wait together for the next one.
    */
-  receive(trigger: Trigger): ReceiveResult { return this.repo.atomic(() => this.intake.receive(trigger)) }
+  receive(trigger: Trigger, maintainer = false): ReceiveResult { return this.repo.atomic(() => this.intake.receive(trigger, maintainer)) }
   /**
    * A Source's request to make an open ticket follow one of its Threads, such as a pull request's, `own` when the ticket
    * opened it: the ticket subscribes to it, and a ready report ends it only once `followsDone` holds (see `Tickets.followsDone`).

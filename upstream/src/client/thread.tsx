@@ -1,4 +1,5 @@
 /** Thread detail page: Trigger timeline with gap-free pagination, Decisions, subscribed Tickets, and correlated Threads. */
+import { WorkflowDecisions } from './workflow-decisions.tsx'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, usePoll, type ThreadPageView, type TriggerRow } from './api.ts'
 import { Button, DisclosureRow, Icon, Tag } from './controls.tsx'
@@ -132,6 +133,7 @@ export function ThreadPage({ id, target }: { id: string; target?: string }) {
       <span>{valueLabel(t, 'source', data.source)}</span><span>{t('threadLatest',
         { time: when(data.lastAt, t('lang')) })}</span><span>{t('threadCreated', { time: when(data.createdAt, t('lang')) })}</span>
     </div>
+    {data.workflowDecisions?.length ? <WorkflowDecisions decisions={data.workflowDecisions} /> : null}
     {data.evaluating && <p className="dt-banner">
       {t('evaluatingBanner', { count: data.evaluating.triggers, strength: valueLabel(t, 'strength', data.evaluating.strength),
         deadline: when(data.evaluating.deadline, t('lang')) })}

@@ -1,7 +1,7 @@
 /** The Engine's messages to Channels, each by the rule that allows it. */
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
-import { latestAssignment, liveTicket, ticketOutcome } from './model.ts'
+import { latestAssignment, liveTicket, ticketOutcome, threadKey } from './model.ts'
 import type { ChannelRef, Ticket, Trigger } from './model.ts'
 import type { ReplyStatus } from './ports.ts'
 import { EnginePart } from './part.ts'
@@ -47,6 +47,7 @@ export class Replies extends EnginePart {
   withdrawAttention(attentionId: string): void { this.options.outbox.withdraw(key('attention-reply', attentionId)) }
   private acknowledge(request: Extract<ReplyRequest, { purpose: 'acknowledgement' }>): Reply {
     const ticket = this.require(request.ticketId)
+    if (ticket.workflow || ticket.workflowParent) throw new Error('This Issue receives public messages through its workflow')
     if (!liveTicket(ticket)) throw new UserError('ackEnded')
     const trigger = this.repo.triggers.get(request.triggerId)
     if (!trigger) throw new UserError('unknownTrigger')
@@ -66,6 +67,11 @@ export class Replies extends EnginePart {
     if (request.triggerId && !trigger) throw new UserError('unknownTrigger')
     const ticket = request.ticketId ? this.require(request.ticketId)
       : trigger ? this.repo.tickets.list().find(item => this.reaches(item, trigger)) : undefined
+    const controlled = trigger?.threads.some(ref => {
+      const thread = this.repo.threads.get(threadKey(ref))
+      return !!thread?.workflowIntake || !!thread?.workflowLink
+    })
+    if (ticket?.workflow || ticket?.workflowParent || controlled) throw new Error('This Issue receives public messages through its workflow')
     if (request.purpose === 'result') {
       const outcome = ticket && ticketOutcome(ticket)
       const reported = !!ticket && liveTicket(ticket) && latestAssignment(ticket)?.report?.state === 'ready'

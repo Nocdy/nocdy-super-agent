@@ -290,6 +290,12 @@ Some generic modules still refer directly to GitHub or Feishu:
 
 | Path | Responsibility |
 | --- | --- |
+| `src/core/workflow.ts`, `workflow-stages.ts` | Root Issue identity, decision history, assigned roles, stage reports and confirmed external operations |
+| `src/core/workflow-spec.ts`, `src/app/workflow-spec-transport.ts` | Versioned Spec documents, Issue questions, code-visual review rounds and authenticated handbacks |
+| `src/workflow/pr.ts`, `github.ts` | Original PR binding, acceptance evidence, linked findings and merge facts, with receipt reconciliation for Issue creation, comments and commit-bound reviews |
+| `src/app/workflow-runtime.ts` | Reads GitHub facts and permissions, routes assignment reports and synchronizes pending workflow deliveries |
+| `src/executor/workflow-role.ts` | Role sessions, skill requirements and independent acceptance checkouts |
+| `src/app/workflow-access.ts`, `workflow-access-page.ts`, `src/client/workflow-decisions.tsx` | Ticket-scoped evidence authorization and timeline views |
 | `src/index.ts` | The main plugin entry: reads the machine settings, starts the Runtime, and gives it the restart that a save of a Source's account uses |
 | `src/deployment.ts` | The plugin `Config` and `Machine`; `resolveDeployment` and `resolveFeishuBot` read the repository and the accounts from the Source settings, each CLI run as Executor shells run it; `SETUP_FIELDS` lists the Source fields setup reads. The code names no person, account or organization |
 | `src/setup.ts` | Setup problems: `SetupError`, with a code, the place that fixes it and the English text the log, the main Session and the panel share |
@@ -403,6 +409,10 @@ Some generic modules still refer directly to GitHub or Feishu:
 
 | Test | Covers |
 | --- | --- |
+| `tests/workflow-lifecycle.spec.ts`, `workflow-access.spec.ts` | Issue admission, role assignment, audit records and per-ticket evidence access |
+| `tests/workflow-spec.spec.ts` | Issue answers, document versions, material changes and handback validation |
+| `tests/workflow-pr.spec.ts`, `workflow-github.spec.ts` | PR acceptance and repair, blocking findings, manual merge facts and restart-safe GitHub writes |
+| `tests/workflow-end-to-end.spec.ts` | Complete Issue-to-merge lifecycle through the SQLite store, real Git checkouts, isolated workbench and GitHub endpoints, including restart and late reports |
 | `tests/core-engine.spec.ts` | Domain rules on in-memory repositories: receiving, Eval, fan-out, resume and stop, interrupted Assignments, the pause, Policy changes, reports and outcomes, attaching, replies, failed deliveries and dismissed problems |
 | `tests/stage.spec.ts` | The Ticket stages, row by row |
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |

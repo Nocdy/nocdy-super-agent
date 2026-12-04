@@ -175,7 +175,11 @@ export async function startRuntime(seed?: (store: Store) => void) {
       tools.set(sessionId, sessionTools)
       const register = (tool: RegisteredTool) => { sessionTools.set(tool.name, tool); return () => sessionTools.delete(tool.name) }
       agentCtx.reflect.provide('tools', { register, get: () => undefined, restrict: vi.fn(() => () => {}), guard: vi.fn(() => () => {}) })
-      agentCtx.reflect.provide('skills', { register: () => () => {} })
+      const skills = new Map<string,{name:string;invocation:{modelInvocable:boolean}}>()
+      agentCtx.reflect.provide('skills', {
+        register: (skill:{name:string}) => { skills.set(skill.name,{...skill,invocation:{modelInvocable:true}}); return () => skills.delete(skill.name) },
+        list: async () => [...skills.values()],
+      })
       agentCtx.reflect.provide('systemPrompt', { section: () => () => {} })
       const inbox = { nextTurn: [] as UserMessage[], nextStep: [] as UserMessage[],
         // A pending message taken out, as DSH's inbox does by its id.

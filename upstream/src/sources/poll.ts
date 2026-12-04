@@ -6,6 +6,12 @@ import type { SourceContext } from './host.ts'
 export const POLL_HORIZON_MS = 14 * 24 * 3600_000
 /** True when a subscribed thread has a live ticket or recent activity/completion within `POLL_HORIZON_MS`. */
 export function polled(ctx: SourceContext, thread: Thread, now = Date.now()): boolean {
+  if (thread.workflowLink) {
+    const root = ctx.tickets.get(thread.workflowLink.ticketId)
+    const issue = root?.workflow?.pr?.issues.find(row => row.finding === thread.workflowLink?.finding)
+    if (root && (!root.ended || issue && issue.status !== 'resolved')) return true
+  }
+  if (thread.workflowIntake && !thread.workflowIntake.ticketId) return true
   const tickets = thread.subscriptions.map(id => ctx.tickets.get(id))
   if (tickets.some(ticket => !!ticket && liveTicket(ticket))) return true
   const times = [thread.lastAt ?? thread.createdAt, ...tickets.map(ticket => ticket?.ended?.at ?? '')]

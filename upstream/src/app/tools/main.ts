@@ -4,6 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
 import { UserError, followupOwners, key, reasonText, type Decision, type DecisionKind, type EngineForMainSession, type EngineForPeople }
   from '../../core/index.ts'
+import { linkedIssueSchema } from '../../workflow/pr.ts'
 import { IM_WORDS, NOTE_WORDS, wordCount } from '../../infra/text.ts'
 import { AssessmentSchema, EvalReadSchema, WorktreeNameSchema, type MasterAssessor } from '../assessment.ts'
 import { ticketCard } from '../cards.ts'
@@ -27,6 +28,7 @@ export interface MainToolsHost {
   readonly assessor: Pick<MasterAssessor, 'context' | 'read' | 'decide'>
   readonly resources: ResourceHost
   /** Schedules a pass to carry out work queued by an Engine command (such as an Eval or ticket resume). */
+  linkedIssue?(id:string,eventId:string,action:z.infer<typeof linkedIssueSchema>): import('../../core/model.ts').Ticket
   requestPass(): void
   sendReplies(): Promise<void>
   /** Runs an Engine command initiated by the main Session without emitting self-notifications. */
@@ -158,6 +160,12 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
     readTool('Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
     routeTool(host),
+    ...host.linkedIssue ? [tool({name:'orchestrator_linked_issue',description:'Create a related GitHub Issue for a finding on the original workflow PR. Classify whether it blocks acceptance.',
+      schema:z.object({ticketId:z.string(),eventId:z.string().min(1),action:linkedIssueSchema}).strict(),execute:async args => {
+        const ticket = host.linkedIssue!(args.ticketId,args.eventId,args.action)
+        host.requestPass()
+        return {ticketId:ticket.id,phase:ticket.workflow?.phase}
+      }})] : [],
     tool({
       name: 'orchestrator_ticket_retry',
       description: 'Start a new assignment on an explicit human request to retry a ticket whose worker reported failed or blocked, or whose input was not delivered; the stalled one ends.',

@@ -5,6 +5,7 @@ import type { Thread, ThreadRef, Ticket, Trigger } from './model.ts'
 import type { Assessor, AssessmentOutcome, DomainEvent, DomainEvents, Executor, Outbox, Policy, Repositories, SourceScope } from './ports.ts'
 
 export interface EngineOptions {
+  reviewedPr?: () => { enabled: boolean; repository: string; bot: string; maintainer?: string; allowed: (trigger: Trigger) => boolean }
   repo: Repositories
   policy: () => Policy
   /** Decides whether a Source listens to a trigger; one it does not listen to is stored with a `filtered` disposition. */

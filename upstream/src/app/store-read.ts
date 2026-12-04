@@ -74,7 +74,7 @@ export function storeReads(db: DatabaseSync) {
     values('SELECT value FROM outbox WHERE dropped IS NOT NULL ORDER BY dropped DESC LIMIT ?', limit),
   droppedSince: (since: string): number => Number(db.prepare('SELECT COUNT(*) AS n FROM outbox WHERE dropped >= ?').get(since)?.n ?? 0),
   subscribedThreads: (source?: string): Thread[] => source
-    ? values('SELECT value FROM thread WHERE subscribed = ? ORDER BY rowid', source)
+    ? values(`SELECT value FROM thread WHERE subscribed = ? OR (value ->> '$.ref.source' = ? AND ((json_type(value, '$.workflowIntake') = 'object' AND json_type(value, '$.workflowIntake.ticketId') IS NULL) OR json_type(value, '$.workflowLink') = 'object')) ORDER BY rowid`, source, source)
     // Force the partial index so SQLite does not scan the entire table in rowid order.
     : values('SELECT value FROM thread INDEXED BY thread_subscribed WHERE subscribed IS NOT NULL ORDER BY rowid'),
   }

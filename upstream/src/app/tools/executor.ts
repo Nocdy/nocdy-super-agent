@@ -1,5 +1,7 @@
 /** Executor Session tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, and reporting status. */
 import { z } from 'zod'
+import { stageReportSchema, type StageReport } from '../workflow-runtime.ts'
+import { roleSession } from '../../executor/workflow-role.ts'
 import { liveTicket, type EngineForExecutor, type Ticket } from '../../core/index.ts'
 import { IM_WORDS } from '../../infra/text.ts'
 import { claimPull, readPull } from '../../sources/github-pull.ts'
@@ -17,11 +19,21 @@ export interface ExecutorToolsHost {
   readonly resources: ResourceHost
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
+  stageReport?(ticketId:string, assignmentId:string, payload:StageReport): Promise<Ticket>
   sendReplies(): Promise<void>
 }
 
-export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
+export function executorTools(host: ExecutorToolsHost, ticket: Ticket, sessionId?:string): Tool[] {
   const ticketId = ticket.id
+  if (ticket.workflow) {
+    const assignment = ticket.assignments.find(item => item.role && roleSession(ticketId,item) === sessionId)
+    if (!assignment || !host.stageReport) return []
+    return [tool({name:'orchestrator_stage_report', description:'Report a role decision and its evidence to the orchestrator. Reuse the eventId when retrying.',
+      schema:stageReportSchema, execute:async payload => {
+        const next = await host.stageReport!(ticketId,assignment.id,payload)
+        return {ticketId,phase:next.workflow?.phase,activeAssignmentId:next.workflow?.activeAssignmentId}
+      }})]
+  }
   return [
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),

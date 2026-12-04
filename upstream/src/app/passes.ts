@@ -9,6 +9,7 @@ export interface PassesHost {
   readonly health: HealthEntry
   readonly lifetime: AbortSignal
   configured(): boolean
+  syncWorkflow?(): Promise<void>
   closing(): boolean
 }
 
@@ -31,9 +32,9 @@ export class Passes {
     clearInterval(this.timer)
     return Promise.allSettled([this.pumping, this.pumpAgain])
   }
-  receive(trigger: Trigger): ReceiveResult {
+  receive(trigger: Trigger, maintainer = false): ReceiveResult {
     if (this.host.closing()) throw new Error('Orchestrator is stopping')
-    const result = this.host.engine.receive(trigger)
+    const result = this.host.engine.receive(trigger,maintainer)
     if (result === 'stored') this.request()
     return result
   }
@@ -65,5 +66,6 @@ export class Passes {
     if (this.host.closing()) return
     // While processing is paused, the Engine only records the pause on active Evals so they do not expire.
     this.host.engine.evaluateDue()
+    await this.host.syncWorkflow?.()
   }
 }

@@ -147,6 +147,10 @@ export class Evals extends EnginePart {
     // A follow-up that reached a ticket is its worker's to judge: the main Session may only stop the work on it.
     if (outcome.kind !== 'stop') this.leftToWorkers(trigger)
     const thread = held ?? this.thread(trigger.threads[0]!)
+    if (outcome.kind === 'accept' && (thread.workflowIntake || thread.workflowLink)) {
+      if (thread.workflowIntake?.ticketId) return this.repo.decisions.get(this.require(thread.workflowIntake.ticketId).decisionId)!
+      throw new UserError('notAdmissible', {reason:'This Issue requires its recorded workflow authorization.'})
+    }
     const evaluation = held?.evaluating ?? this.directEval(thread, trigger, outcome.kind, outcome.kind === 'stop' ? outcome.ticketId : undefined)
     // An inferred candidate is accepted only on enabled rules its assessment matched, while assessments may accept.
     if (outcome.kind === 'accept' && evaluation.strength !== 'explicit' && !this.policy().admitsInferred(outcome.rules ?? [])) {

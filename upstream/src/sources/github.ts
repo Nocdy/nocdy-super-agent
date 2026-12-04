@@ -177,8 +177,9 @@ const STREAMS = [
 ] as const
 /** Polls repository-wide streams (new Issues/PRs, comments, default-branch CI); each stream reads from when it was switched on, resets when switched off, and fails independently. */
 async function pollRepository(ctx: SourceContext, round: Round): Promise<void> {
-  const config = ctx.config<GithubConfig>(SOURCE)
-  if (!config) return
+  const source = ctx.config<GithubConfig>(SOURCE)
+  if (!source) return
+  const config = process.env.SUPERAGENT_REVIEWED_PR === '1' ? {...source,observeIssues:true} : source
   for (const stream of STREAMS) {
     if (stopped(ctx, round)) return
     if (!stream.observed(config)) { ctx.state.set(KV.github.stream(stream.id), undefined); continue }

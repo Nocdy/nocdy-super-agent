@@ -28,4 +28,4 @@
 
 ## Impact
 
-改造对象是 `upstream/` 内的 TypeScript 工单引擎、执行器与 GitHub 适配层。code-visual 提供文档编辑与评审体验，两侧需要约定问题工单和文档版本的交接协议。根目录的 Python 教学示例继续独立使用。主流程见[流程图](../../../docs/design/super-agent-workflow.png)，审查中细化的规则见[行为规格](specs/)。
+改造对象是 `upstream/` 内的 TypeScript 工单引擎、执行器与 GitHub 适配层。code-visual 提供文档编辑与评审体验，两侧需要约定问题工单和文档版本的交接协议。根目录的 Python 教学示例继续独立使用。主流程见[流程图](../../../../docs/design/super-agent-workflow.png)，审查中细化的规则见[行为规格](specs/)。

@@ -28,16 +28,16 @@
 
 | 文档 | 阅读重点 |
 | --- | --- |
-| [提案](openspec/changes/orchestrate-issue-to-reviewed-pr/proposal.md) | 改造动机、范围和受影响系统 |
-| [技术设计](openspec/changes/orchestrate-issue-to-reviewed-pr/design.md) | 角色交接、状态、版本和系统边界 |
-| [行为规格](openspec/changes/orchestrate-issue-to-reviewed-pr/specs/) | 工单编排、Spec 协作和 PR 验收场景 |
-| [任务清单](openspec/changes/orchestrate-issue-to-reviewed-pr/tasks.md) | 开发顺序与验收路径 |
+| [提案](openspec/changes/archive/2026-12-05-orchestrate-issue-to-reviewed-pr/proposal.md) | 改造动机、范围和受影响系统 |
+| [技术设计](openspec/changes/archive/2026-12-05-orchestrate-issue-to-reviewed-pr/design.md) | 角色交接、状态、版本和系统边界 |
+| [正式行为规格](openspec/specs/) | 工单编排、Spec 协作和 PR 验收场景 |
+| [任务清单](openspec/changes/archive/2026-12-05-orchestrate-issue-to-reviewed-pr/tasks.md) | 开发顺序与验收路径 |
 
-在项目根目录检查规划状态和规格格式：
+在项目根目录运行以下命令，可检查正式规格和归档任务的完成状态。
 
 ```sh
-openspec status --change orchestrate-issue-to-reviewed-pr
-openspec validate orchestrate-issue-to-reviewed-pr --strict
+openspec validate --specs --strict
+openspec validate --archived --strict
 ```
 
 ## 项目基线

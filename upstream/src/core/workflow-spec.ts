@@ -21,11 +21,12 @@ const publicQuestion = nonempty.max(480).refine(value => {
 export const specActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('spec.ask'), questionId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), question: publicQuestion, rationale: nonempty }).strict(),
   z.object({ kind: z.literal('spec.submit'), document: specDocumentSchema, rationale: nonempty, review: z.boolean().optional(), assignee: login.optional(), change: z.enum(['material', 'editorial']).optional() }).strict(),
+  z.object({ kind: z.literal('spec.finalize-reviewed'), receiptId: nonempty, fingerprint: z.string().regex(/^[a-f0-9]{64}$/), rationale: nonempty }).strict(),
 ])
 export type SpecAction = z.infer<typeof specActionSchema>
 export type SpecDocument = z.infer<typeof specDocumentSchema>
 export interface SpecVersion extends SpecDocument { fingerprint: string }
-export interface SpecContext { ticketId: string; assignmentId: string; issue: string; proposer: string; at?: string }
+export interface SpecContext { ticketId: string; assignmentId: string; issue: string; proposer: string; at?: string; returnedReceiptId?: string }
 export interface ReviewRequest {
   ticketId: string; issue: string; problemId: string; operationId: string; round: number; assignee: string
   document: SpecVersion; baseline?: SpecVersion; rationale: string
@@ -59,6 +60,14 @@ const ignored = (state: SpecState): SpecTransition => ({ state, outcome: 'ignore
 export function applySpecAction(prior: SpecState | undefined, ctx: SpecContext, input: SpecAction): SpecTransition {
   const action = specActionSchema.parse(input)
   const state = prior ?? emptySpec()
+  if (action.kind === 'spec.finalize-reviewed') {
+    const receipt = state.rounds.at(-1)?.receipt
+    if (state.pending || !receipt || action.receiptId !== ctx.returnedReceiptId || receipt.receiptId !== action.receiptId ||
+      receipt.document.fingerprint !== action.fingerprint || state.reviewed?.fingerprint !== action.fingerprint)
+      throw new Error('Only the current returned review can be finalized, after all pending decisions are resolved.')
+    return { state: { ...state, delivered: state.reviewed }, outcome: 'develop', rationale: action.rationale,
+      inputs: [ctx.issue, receipt.operationId, receipt.receiptId, action.fingerprint] }
+  }
   if (action.kind === 'spec.ask') {
     if (state.questions.some(question => question.id === action.questionId)) return ignored(state)
     if (state.pending) throw new Error('Resolve the pending Spec decision first.')

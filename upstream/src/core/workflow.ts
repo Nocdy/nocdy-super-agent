@@ -19,6 +19,16 @@ export interface Workflow {
   notices: { effect: GithubEffect; receipt?: GithubReceipt; sentAt?: string }[]
 }
 export const issueRef = (flow: Pick<Workflow, 'repository' | 'issue'>): string => `${flow.repository}#${flow.issue}`
+export const developmentBranch = (ticket: Ticket): string => `agent/${ticket.execution?.name ?? ticket.id}`
+export const developmentReminderId = (assignmentId: string): string => key('development-handoff', assignmentId)
+/** Find the handback that resumed this Spec assignment, including tickets persisted before this action existed. */
+export function returnedSpecReceipt(flow?: Workflow) {
+  if (flow?.role !== 'spec' || flow.spec?.pending) return
+  const receipt = flow.spec?.rounds.at(-1)?.receipt
+  if (!receipt || flow.spec?.reviewed?.fingerprint !== receipt.document.fingerprint) return
+  const transition = flow.decisions.findLast(row => row.rule.startsWith('spec.') && row.outcome !== 'ignored')
+  if (transition?.rule === 'spec.handback' && transition.outcome === 'resume' && transition.eventId === receipt.receiptId) return receipt
+}
 export const createWorkflow = (repository: string, issue: number, proposer: string, bot: string, maintainer: string): Workflow =>
   ({ repository, issue, proposer, bot, maintainer, phase: 'spec', role: 'spec', decisions: [], notices: [] })
 export type DecisionInput = Pick<WorkflowDecision, 'eventId' | 'actor' | 'assignmentId' | 'rule' | 'rationale' | 'outcome' | 'inputs' | 'evidence'>

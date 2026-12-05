@@ -14,6 +14,23 @@ describe('Spec collaboration', () => {
     const final = submit(undefined)
     expect(final.outcome).toBe('develop'); expect(final.state.delivered?.acceptanceCriteria).toContain(securityCriterion); expect(final.state.rounds).toEqual([])
   })
+  it('delivers the exact current approved document and refuses missing, pending or stale handbacks', () => {
+    const waiting = submit(undefined,base,true).state
+    const returned = receipt(waiting,base.content)
+    const approved = applySpecHandback(waiting,ctx,returned).state
+    const action = { kind:'spec.finalize-reviewed' as const, receiptId:returned.receiptId, fingerprint:returned.document.fingerprint, rationale:'Ready for development.' }
+    const context = { ...ctx, returnedReceiptId:returned.receiptId }
+    const final = applySpecAction(approved,context,action)
+    expect(final.outcome).toBe('develop')
+    expect(final.state.delivered).toEqual(returned.document)
+    expect(final.state.rounds).toHaveLength(1)
+    expect(final.inputs).toContain(returned.receiptId)
+    expect(() => applySpecAction(waiting,context,action)).toThrow(/current returned review/)
+    expect(() => applySpecAction(approved,ctx,action)).toThrow(/current returned review/)
+    expect(() => applySpecAction(approved,context,{ ...action, fingerprint:'f'.repeat(64) })).toThrow(/current returned review/)
+    const another = submit(approved,{ ...base, scope:'new scope' },true).state
+    expect(() => applySpecAction(another,context,action)).toThrow(/current returned review/)
+  })
   it('waits for the assigned proposer to answer this question in its original Issue and consumes the natural reply only once', () => {
     const waiting = applySpecAction(undefined, ctx, { kind: 'spec.ask', questionId: 'retry', rationale: 'Business choice', question: 'Retry or fail?' })
     expect(waiting.publicQuestion).toContain('@Alice'); expect(() => submit(waiting.state)).toThrow(/clarification/)

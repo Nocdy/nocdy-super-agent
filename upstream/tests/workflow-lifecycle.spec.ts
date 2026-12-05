@@ -184,6 +184,50 @@ it('delivers the registered Spec skill and assignment-scoped report tool through
   } finally { await h.stop(); vi.unstubAllEnvs() }
 })
 
+it('reminds a developer once to deliver the PR and reports a concrete blocker if the follow-up ends without a verified handoff', async () => {
+  vi.stubEnv('SUPERAGENT_REVIEWED_PR', '1')
+  const { startRuntime } = await import('./fixtures/host.ts')
+  const h = await startRuntime()
+  try {
+    h.runtime.receive(issue('alice', '/develop Improve homepage', 38))
+    await h.runtime.idle()
+    const id = h.runtime.store.threads.get('github:38')!.workflowIntake!.ticketId!
+    const get = () => h.runtime.store.tickets.get(id)!
+    await h.runTool(roleSession(id, get().assignments[0]), 'orchestrator_stage_report', {
+      eventId: 'finish-spec', action: { kind: 'spec.submit', document, rationale: 'Scope settled' },
+    })
+    await h.runtime.idle()
+    const dev = get().assignments.at(-1)!, sessionId = roleSession(id, dev)
+    const assignment = h.relays(sessionId)[0]!
+    expect(assignment.instruction).toContain(assignment.branch)
+    expect(assignment.instruction).toContain(`Deliver Spec ${dev.spec}`)
+    expect(assignment.instruction).toContain('"number":PR_NUMBER')
+    expect(assignment.instruction).toContain('acme/widgets')
+    const agent = h.agents.get(sessionId)!
+    const endTurn = () => {
+      agent.status = 'idle'
+      h.ctx.emit('agent/status', { agent, status: 'idle' } as never)
+    }
+    const reminders = () => get().inputs.filter(input => input.kind === 'note' && input.text.includes('PR_NUMBER'))
+    endTurn()
+    await vi.waitFor(() => expect(reminders()[0]).toMatchObject({ readAt: expect.any(String) }))
+    expect(get().workflow!.decisions.filter(d => d.rule === 'development.handoff-reminder')).toHaveLength(1)
+    expect(get().workflow!.phase).toBe('development')
+    h.runtime.engine.requestDevelopmentHandoff(id, dev.id, 'duplicate reminder')
+    expect(reminders()).toHaveLength(1)
+    endTurn()
+    await vi.waitFor(() => expect(get().assignments.at(-1)!.report).toMatchObject({
+      state: 'blocked', summary: expect.stringContaining('verified open PR'),
+    }))
+    h.runtime.engine.assignmentInterrupted(id, dev.id)
+    endTurn()
+    await h.runtime.idle()
+    expect(reminders()).toHaveLength(1)
+    expect(get().workflow!.role).toBe('development')
+    expect(get().workflow!.pr?.pull).toBeUndefined()
+  } finally { await h.stop(); vi.unstubAllEnvs() }
+})
+
 it('authenticates linked Issue changes and post-merge risk decisions; independent findings can finish after the parent closes', async () => {
   const store = open(join(directory(), 'state.sqlite')), h = harness(store)
   await h.receive(issue('alice', '/develop Add list'))
@@ -191,7 +235,18 @@ it('authenticates linked Issue changes and post-merge risk decisions; independen
   const current = () => store.tickets.get(id)!.workflow!
   await h.runtime.report(id, current().activeAssignmentId!, { eventId: 'spec', action: { kind: 'spec.submit', document, rationale: 'Ready.' } })
   const specVersion = current().spec!.delivered!.fingerprint
+  const developerId = current().activeAssignmentId!
+  h.engine.assignmentStarted(id, developerId)
+  h.engine.requestDevelopmentHandoff(id, developerId, 'Submit the existing PR')
+  const reminderId = store.tickets.get(id)!.inputs.at(-1)!.id
+  expect(store.tickets.get(id)!.undelivered).toContain(reminderId)
+  h.engine.inputsDelivered(id, developerId, [reminderId])
+  // A crash before the worker reads its reminder recovers the same durable input.
+  h.engine.assignmentInterrupted(id, developerId)
+  expect(store.tickets.get(id)!.undelivered).toContain(reminderId)
   await h.runtime.report(id, current().activeAssignmentId!, { eventId: 'deliver', action: { kind: 'development', number: 8, specVersion } })
+  expect(current().role).toBe('acceptance')
+  expect(store.tickets.get(id)!.undelivered).not.toContain(reminderId)
   h.engine.workflow.prAction(id, undefined, 'improve', {
     kind: 'linked-issue', finding: 'later', specVersion, basis: 'Separate follow-up',
     blocking: false, introducedSevere: false, assignee: 'sam', owner: 'user'

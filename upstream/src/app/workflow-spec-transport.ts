@@ -24,7 +24,7 @@ export async function syncSpecReviews(state: SpecState, config: SpecReviewConfig
       if (!response.ok) throw new Error(`code-visual review delivery returned ${response.status}`)
       const ack = z.object({ operationId: id, problemId: id }).parse(await response.json())
       if (ack.operationId !== request.operationId || ack.problemId !== request.problemId) throw new Error('Mismatched code-visual review acknowledgement.')
-      await onAcknowledgement(request.operationId, new URL(`/questions/${request.problemId}`, config.publicUrl ?? config.url).href)
+      await onAcknowledgement(request.operationId, new URL(`/questions/${request.problemId}`, config.publicUrl?.trim() || config.url).href)
     }
     const response = await fetch(`${endpoint}/receipt`, init)
     if (response.status === 204) continue

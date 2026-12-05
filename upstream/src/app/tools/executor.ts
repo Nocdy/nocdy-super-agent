@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import { stageReportSchema, type StageReport } from '../workflow-runtime.ts'
 import { roleSession } from '../../executor/workflow-role.ts'
-import { liveTicket, type EngineForExecutor, type Ticket } from '../../core/index.ts'
+import { acceptanceSchema, developmentSchema } from '../../workflow/pr.ts'
+import { liveTicket, type Assignment, type EngineForExecutor, type Ticket } from '../../core/index.ts'
 import { IM_WORDS } from '../../infra/text.ts'
 import { claimPull, readPull } from '../../sources/github-pull.ts'
 import type { SourceContext } from '../../sources/host.ts'
@@ -23,16 +24,33 @@ export interface ExecutorToolsHost {
   sendReplies(): Promise<void>
 }
 
+/** The session may omit immutable bindings. Any supplied binding must match its original assignment. */
+export function assignmentReportTool(ticketId: string, assignment: Assignment, submit: NonNullable<ExecutorToolsHost['stageReport']>): Tool {
+  let actionSchema: z.ZodType<Record<string, unknown>> = stageReportSchema.shape.action
+  const bindings = assignment.role === 'acceptance' ? { specVersion: assignment.spec, sha: assignment.sha }
+    : assignment.role === 'development' ? { specVersion: assignment.spec } : {}
+  if (assignment.role === 'development' || assignment.role === 'acceptance') {
+    const specVersion = assignment.spec ? z.literal(assignment.spec).optional() : developmentSchema.shape.specVersion
+    if (assignment.role === 'development') actionSchema = developmentSchema.extend({ specVersion })
+    else {
+      const sha = assignment.sha ? z.literal(assignment.sha).optional() : acceptanceSchema.shape.sha
+      actionSchema = acceptanceSchema.extend({ specVersion, sha })
+    }
+  }
+  return tool({ name: 'orchestrator_stage_report', description: 'Report a role decision and its evidence to the orchestrator. Reuse the eventId when retrying.',
+    schema: stageReportSchema.extend({ action: actionSchema }), execute: async ({ eventId, action }) => {
+      const payload = stageReportSchema.parse({ eventId, action: { ...bindings, ...action } })
+      const next = await submit(ticketId, assignment.id, payload)
+      return { ticketId, phase: next.workflow?.phase, activeAssignmentId: next.workflow?.activeAssignmentId }
+    } })
+}
+
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket, sessionId?:string): Tool[] {
   const ticketId = ticket.id
   if (ticket.workflow) {
     const assignment = ticket.assignments.find(item => item.role && roleSession(ticketId,item) === sessionId)
-    if (!assignment || !host.stageReport) return []
-    return [tool({name:'orchestrator_stage_report', description:'Report a role decision and its evidence to the orchestrator. Reuse the eventId when retrying.',
-      schema:stageReportSchema, execute:async payload => {
-        const next = await host.stageReport!(ticketId,assignment.id,payload)
-        return {ticketId,phase:next.workflow?.phase,activeAssignmentId:next.workflow?.activeAssignmentId}
-      }})]
+    if (!assignment?.role || !host.stageReport) return []
+    return [assignmentReportTool(ticketId, assignment, host.stageReport)]
   }
   return [
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',

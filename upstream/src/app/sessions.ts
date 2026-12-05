@@ -7,6 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { key, liveTicket, type Ticket } from '../core/index.ts'
+import { developmentBranch } from '../core/workflow.ts'
 import { roleInstructions, roleSession, verifyRoleSkills } from '../executor/workflow-role.ts'
 import { mandateInstructions, ticketOfSession } from '../executor/dsh.ts'
 import type { HealthEntry } from '../infra/health.ts'
@@ -251,7 +252,7 @@ export class Sessions {
       const current = ticket && host.store.tickets.get(ticket.id)
       if (current?.workflowParent) return 'Complete the assigned linked finding within the parent mandate. Use orchestrator_report to return your evidence. Only a repository maintainer merges. Never merge, enable auto-merge, or publish private evidence.'
       const role = current?.assignments.find(item => item.role && roleSession(current.id,item) === agent.id)
-      if (role) return roleInstructions(role)
+      if (role && current) return roleInstructions(role, current.workflow, developmentBranch(current))
       const composed = host.prompts.compose(version.config, master ? 'orchestrator' : 'worker', current ? host.environment(current) : undefined)
       return `[dsh-superagent prompt revision ${version.revision}]\n${composed}\n${current ? mandateInstructions(current.mandate) : ''}`
     }, ...(master ? { complete: true } : {}) }))

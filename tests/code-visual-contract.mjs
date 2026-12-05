@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { applySpecAction, applySpecHandback } from '../upstream/src/core/workflow-spec.ts'
-import { syncSpecReviews } from '../upstream/src/app/workflow-spec-transport.ts'
+import { publicSpecReviewUrl, specReviewConfig, syncSpecReviews } from '../upstream/src/app/workflow-spec-transport.ts'
 
 const cv = process.env.CODE_VISUAL_CHECKOUT
 if (!cv) throw new Error('Set CODE_VISUAL_CHECKOUT to the built code-visual checkout.')
@@ -34,13 +34,16 @@ test('real code-visual handoff survives lost acknowledgements, disconnection, re
   const save = state => writeFile(join(root,'ticket.json'),JSON.stringify(state))
   const load = async () => JSON.parse(await readFile(join(root,'ticket.json'),'utf8'))
   const sync = async (state, loseAck = false) => {
-    await syncSpecReviews(state,{url:server.origin,token},async(op,url) => { if (loseAck) throw new Error('lost ack'); state.rounds.find(r=>r.request.operationId===op).url=url; await save(state) },async receipt=>{state=applySpecHandback(state,ctx,receipt).state;await save(state)})
+    const config = specReviewConfig({ CODE_VISUAL_REVIEW_URL: server.origin, CODE_VISUAL_REVIEW_SERVICE_TOKEN: token, CODE_VISUAL_REVIEW_PUBLIC_URL: '' })
+    await syncSpecReviews(state,config,async(op,url) => { if (loseAck) throw new Error('lost ack'); state.rounds.find(r=>r.request.operationId===op).url=url; await save(state) },async receipt=>{state=applySpecHandback(state,ctx,receipt).state;await save(state)})
     return state
   }
   const user = async (url,auth,body) => fetch(new URL(url,server.origin),{method:body?'POST':'GET',headers:{authorization:`Bearer ${auth}`,'content-type':'application/json'},...(body&&{body:JSON.stringify(body)})})
   let state = submit(undefined,'First'); await save(state)
   await assert.rejects(sync(state,true),/lost ack/); state=await sync(await load()); assert.equal(state.rounds.length,1)
   const id = state.rounds[0].request.problemId, path = `/api/review/questions/${id}`, firstOp=state.pending.id
+  assert.equal(state.rounds[0].url, `${server.origin}/questions/${id}`)
+  assert.equal(publicSpecReviewUrl(id, ''), undefined)
   const page=await user(`/questions/${id}`,alice);assert.equal(page.status,200); assert.match(await page.text(),/\/assets\//)
   const initial=await (await user(path,alice)).json(); assert.equal(initial.operationId,firstOp);assert.equal(initial.revision,1)
   const other=submit(undefined,'Bob document','bob',{...ctx,ticketId:'ticket-b',issue:'org/isolated#12'})

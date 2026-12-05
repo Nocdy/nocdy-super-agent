@@ -42,7 +42,8 @@ export class WorkflowRuntime {
     const ticket = this.store.tickets.get(ticketId), flow = ticket?.workflow
     if (!flow || !ticket) throw new Error('No workflow on ticket')
     if (flow.repository.toLowerCase() !== this.commands.deployment.repository.toLowerCase()) throw new Error('Deployment repository differs from the workflow')
-    if (action.kind === 'spec.submit' || action.kind === 'spec.ask') return this.engine.workflow.specReport(ticketId, assignmentId, eventId, action)
+    if (action.kind === 'spec.submit' || action.kind === 'spec.ask' || action.kind === 'spec.finalize-reviewed')
+      return this.engine.workflow.specReport(ticketId, assignmentId, eventId, action)
     if (flow.activeAssignmentId !== assignmentId || flow.decisions.some(d => d.eventId === eventId && d.assignmentId === assignmentId))
       return this.engine.workflow.prAction(ticketId, assignmentId, eventId, action)
     const revision = flow.decisions.at(-1)?.id

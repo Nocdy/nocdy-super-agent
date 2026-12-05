@@ -7,7 +7,7 @@ import type { Assignment, ChannelRef, Evaluation, Follow, Mandate, PolicyEffect,
 import type { AssessmentOutcome } from './ports.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
 import type { Replies } from './replies.ts'
-import { appendDecision, createWorkflow, type Workflow, type WorkflowRole } from './workflow.ts'
+import { appendDecision, createWorkflow, developmentReminderId, type Workflow, type WorkflowRole } from './workflow.ts'
 import { canRetry } from './stage.ts'
 
 const sameChannel = (a: ChannelRef, b: ChannelRef): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -430,6 +430,7 @@ export class Tickets extends EnginePart {
     } else this.repo.tickets.save(ticket)
   }
   private endAssignment(ticket: Ticket, assignment: Assignment, reason: string): void {
+    if (assignment.role === 'development') ticket.undelivered = ticket.undelivered.filter(id => id !== developmentReminderId(assignment.id))
     assignment.state = 'ended'; assignment.endedAt = this.now(); assignment.endedReason = reason
     this.emit('assignment.ended', { ticketId: ticket.id, assignmentId: assignment.id, reason })
   }

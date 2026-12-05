@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Store } from '../src/app/store.ts'
-import { WorkflowRuntime, type StageReport } from '../src/app/workflow-runtime.ts'
+import { assignmentReportTool } from '../src/app/tools/executor.ts'
+import { WorkflowRuntime, stageReportSchema, type StageReport } from '../src/app/workflow-runtime.ts'
 import { Engine, key, type Trigger } from '../src/core/index.ts'
 import { versionSpec, type ReviewReceipt, type ReviewRequest, type SpecDocument, type SpecVersion } from '../src/core/workflow-spec.ts'
-import { prepareAcceptance, roleDirectory, roleSession } from '../src/executor/workflow-role.ts'
+import { prepareAcceptance, roleDirectory, roleInstructions, roleSession } from '../src/executor/workflow-role.ts'
 import { settingsPolicy } from '../src/policy.ts'
 import { commentTrigger, issueTrigger } from '../src/sources/github-trigger.ts'
 import { gitEnv } from './fixtures/git.ts'
@@ -89,6 +90,12 @@ it('drives Issue clarification, human document revisions, same-PR rework, restar
     const id = key('reviewed-issue', repository, '7')
     const ticket = () => app.store.tickets.get(id)!
     const flow = () => ticket().workflow!
+    const currentTool = () => {
+      const assignment = ticket().assignments.at(-1)!
+      const tool = assignmentReportTool(id, assignment, app.runtime.report.bind(app.runtime))
+      return (eventId: string, action: unknown) =>
+        tool.execute(tool.schema.parse({ eventId, action }), new AbortController().signal)
+    }
     let event = 0
     const report = async (action: StageReport['action']) => {
       const active = flow().activeAssignmentId!
@@ -152,7 +159,13 @@ it('drives Issue clarification, human document revisions, same-PR rework, restar
     const count = ticket().assignments.length
     app.engine.workflow.handback(id, returned)
     expect(ticket().assignments).toHaveLength(count)
-    await report({ kind: 'spec.submit', document: withoutFingerprint(edited), rationale: 'The user approved this revision.' })
+    const instructions = roleInstructions(ticket().assignments.at(-1)!, flow())
+    expect(instructions).toContain('includes reviewer edits')
+    const finalize = stageReportSchema.parse(JSON.parse(instructions.split('\n').find(line => line.startsWith('{"eventId":'))!))
+    expect(finalize.action).toMatchObject({ kind: 'spec.finalize-reviewed', receiptId: returned.receiptId, fingerprint: edited.fingerprint })
+    await app.runtime.report(id, flow().activeAssignmentId!, finalize)
+    expect(flow().spec!.delivered).toEqual(edited)
+    expect(bench.rounds.size).toBe(1)
     expect(flow().role).toBe('development')
     expect(ticket().ended).toBeUndefined()
 
@@ -162,10 +175,23 @@ it('drives Issue clarification, human document revisions, same-PR rework, restar
     git(developer, 'remote', 'add', 'origin', remote)
     const v1 = spec(), a = pushChange(1, 'Implement first draft')
     const created = await gh.connect().api(z.object({ number: z.number() }), 'pulls', '--method', 'POST', '-f', `head=${branch}`, '-f', 'base=main', '-f', 'title=Implement numeric result')
-    await report({ kind: 'development', number: created.number, specVersion: v1 })
+    const deliver = currentTool()
+    expect(() => deliver('wrong-spec', { kind: 'development', number: created.number, specVersion: '0'.repeat(64) })).toThrow()
+    await deliver('deliver-omitting-binding', { kind: 'development', number: created.number })
     const failed = await checks(2)
     expect(failed.cases.status).toBe('fail')
-    await report({ kind: 'acceptance', sha: a, specVersion: v1, checks: failed, failure: 'implementation' })
+    const reviewInstructions = roleInstructions(ticket().assignments.at(-1)!, flow())
+    for (const binding of [`${repository} PR #${created.number}`, v1, a, 'introducedSevere', '"unavailable"']) expect(reviewInstructions).toContain(binding)
+    const reviewShape = reviewInstructions.split('\n').find(line => line.startsWith('{"eventId":'))!
+    expect(reviewShape).not.toMatch(/specVersion|"sha"|:true|"pass"/)
+    const review = currentTool(), failure = { kind: 'acceptance', checks: failed, failure: 'implementation' }
+    for (const action of [
+      { kind: 'acceptance', findings: [], outcome: 'pass' }, { action_type: 'acceptance', checks: failed },
+      { ...failure, sha: '0'.repeat(40) }, { ...failure, specVersion: v1.slice(1) },
+      { ...failure, specVersion: '0'.repeat(64) }, { kind: 'development', number: created.number, specVersion: v1 },
+    ]) expect(() => review('invalid-evidence', action)).toThrow()
+    await review('independent-review', failure)
+    expect(flow().pr!.reports.at(-1)).toMatchObject({ sha: a, specVersion: v1, outcome: 'implementation', checks: failed })
     await sync()
     expect(flow().role).toBe('development')
     const b = pushChange(2, 'Correct result on the same pull')
@@ -173,6 +199,7 @@ it('drives Issue clarification, human document revisions, same-PR rework, restar
     const conflict = { ...await checks(2), code: { status: 'fail' as const, detail: 'For a fallback call, the rule “All calls return 2” contradicts “Fallback calls must return 1”.' } }
     await report({ kind: 'acceptance', sha: b, specVersion: v1, checks: conflict, failure: 'spec' })
     expect(flow().role).toBe('spec')
+    await expect(report(finalize.action)).rejects.toThrow(/current returned review/)
     const revision = { ...doc, content: 'Use the revised result.', businessRules: 'Return 3.', acceptanceCriteria: 'A direct call returns 3.' }
     await report({ kind: 'spec.submit', document: revision, change: 'material', rationale: 'Clarified the changed business rule.' })
     await sync()
@@ -207,13 +234,14 @@ it('drives Issue clarification, human document revisions, same-PR rework, restar
     app.engine.report(child.id, { state: 'ready', summary: 'Documentation improvement completed.' })
     expect(flow().pr!.issues[0]!.status).toBe('resolved')
     const old = flow().activeAssignmentId!
-    const oldReport = { kind: 'acceptance' as const, sha: c, specVersion: spec(), checks: await checks(3) }
+    const oldTool = currentTool(), oldReport = { kind: 'acceptance' as const, checks: await checks(3) }
     const d = pushChange(3, 'Document final behavior on the original branch')
     await sync()
     const current = flow().activeAssignmentId!
     expect(current).not.toBe(old)
-    await app.runtime.report(id, old, { eventId: 'late', action: oldReport })
-    expect(flow().decisions.find(row => row.eventId === 'late')?.outcome).toBe('history')
+    await oldTool('late', oldReport)
+    expect(flow().decisions.find(row => row.eventId === 'late')).toMatchObject({ outcome: 'history', sha: c, assignmentId: old })
+    expect(flow().pr!.reports.some(row => row.sha === d)).toBe(false)
     expect(flow().activeAssignmentId).toBe(current)
     app.engine.assignmentStarted(id, current)
     app.store.close()

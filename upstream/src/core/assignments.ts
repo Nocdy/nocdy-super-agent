@@ -1,5 +1,5 @@
 /** What the Executor and its workers report about the Assignments that run tickets. */
-import { appendDecision } from './workflow.ts'
+import { appendDecision, developmentReminderId } from './workflow.ts'
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
 import { latestAssignment, liveTicket, runningAssignment } from './model.ts'
@@ -62,7 +62,9 @@ export class Assignments extends EnginePart {
   read(ticketId: string, inputIds: string[]): void {
     const ticket = this.require(ticketId)
     if (!liveTicket(ticket)) return
-    for (const input of ticket.inputs) if (input.kind === 'trigger' && inputIds.includes(input.id)) input.readAt ||= this.now()
+    for (const input of ticket.inputs) {
+      if ((input.kind === 'trigger' || (input.kind === 'note' && input.readAt === null)) && inputIds.includes(input.id)) input.readAt ||= this.now()
+    }
     this.repo.tickets.save(ticket)
   }
   turnEnded(ticketId: string, assignmentId: string): void {
@@ -70,6 +72,18 @@ export class Assignments extends EnginePart {
     if (!ticket) return
     runningAssignment(ticket)!.idleAt = this.now()
     this.repo.tickets.save(ticket)
+  }
+  /** Enqueue at most one durable correction for a development assignment that ended a turn without delivering its PR. */
+  requestDevelopmentHandoff(ticketId: string, assignmentId: string, text: string): void {
+    const ticket = this.running(ticketId, assignmentId)
+    if (!ticket || ticket.workflow?.activeAssignmentId !== assignmentId || ticket.workflow.role !== 'development' || ticket.attention) return
+    const id = developmentReminderId(assignmentId)
+    if (ticket.inputs.some(input => input.id === id)) return
+    const at = this.now()
+    appendDecision(ticket, { eventId: id, assignmentId, actor: 'main', rule: 'development.handoff-reminder',
+      rationale: 'The development turn ended before a verified PR handoff. Resume the same assignment to complete delivery.',
+      outcome: 'resume', inputs: [assignmentId] }, at)
+    this.tickets.addInput(ticket, { id, kind: 'note', text, at, readAt: null })
   }
   deliveryFailed(ticketId: string, assignmentId: string, error: string): void {
     const ticket = this.running(ticketId, assignmentId)
@@ -88,6 +102,10 @@ export class Assignments extends EnginePart {
     if (!ticket || !running) return
     if (ticket.workflow) {
       if (running.report?.state === 'failed' || running.report?.state === 'blocked') return
+      if (running.role === 'development') {
+        const reminder = ticket.inputs.find(input => input.id === developmentReminderId(running.id))
+        if (reminder?.kind === 'note' && reminder.readAt === null && !ticket.undelivered.includes(reminder.id)) ticket.undelivered.push(reminder.id)
+      }
       this.tickets.addInput(ticket, { id:key('recovery',running.id,this.now()), kind:'text', text:RECOVERY_NOTE, at:this.now() })
       return
     }

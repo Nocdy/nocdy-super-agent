@@ -5,6 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mkdir, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { key, latestAssignment, latestReport, liveTicket, runningAssignment, threadKey, waitsForPerson } from '../core/index.ts'
+import { developmentBranch, developmentReminderId } from '../core/workflow.ts'
 import type { AssessmentOutcome, Assignment, EngineForExecutor, Execution, Executor, Mandate, PolicyEffect, Ticket, TicketInput, Trigger }
   from '../core/index.ts'
 import type { Machine } from '../deployment.ts'
@@ -17,7 +18,7 @@ import type { Sessions } from '../app/sessions.ts'
 import { WorktreeNameSchema } from '../app/assessment.ts'
 import { resultRelay } from '../app/notices.ts'
 import type { HealthEntry } from '../infra/health.ts'
-import { roleSession, roleDirectory, roleInstructions, requiredSkills, prepareAcceptance } from './workflow-role.ts'
+import { roleSession, roleDirectory, roleInstructions, requiredSkills, prepareAcceptance, developmentHandoff } from './workflow-role.ts'
 import { cancelled, collectJob, killJobs, runningJobs, stopBackground, stopSubagents, until, untilQuiet } from './background.ts'
 
 const now = (): string => new Date().toISOString()
@@ -64,7 +65,7 @@ export interface ExecutorHost {
   readonly context: Context
   /** Where the Executor reports what happened to Assignments and Inputs. */
   readonly engine: Pick<EngineForExecutor, 'assignmentStarted' | 'inputsDelivered' | 'inputsRead' | 'turnEnded' | 'deliveryFailed' | 'report'
-    | 'assignmentInterrupted'>
+    | 'assignmentInterrupted' | 'requestDevelopmentHandoff'>
   readonly store: Pick<Store, 'tickets' | 'triggers' | 'set' | 'settings' | 'atomic' | 'afterCommit'>
   /** Durable effect queue through which launches and input deliveries run. */
   readonly effects: Pick<Effects, 'enqueue' | 'handle'>
@@ -473,7 +474,7 @@ export class DshExecutor implements Executor {
     if (!current()) return
     const batch = told ? [] : batchOf(this.host, ticket).map(batchLine)
     const text = assignment.role ? JSON.stringify({ticket_id:ticket.id,assignmentId:assignment.id,role:assignment.role,skills,
-      instruction:roleInstructions(assignment),branch:`agent/${ticket.execution?.name ?? ticket.id}`,request:source?.text,workflow:ticket.workflow}) : told ? JSON.stringify({ ticket_id: ticket.id, assignment: ticket.assignments.length, ...retried })
+      instruction:roleInstructions(assignment, ticket.workflow, developmentBranch(ticket)),branch:developmentBranch(ticket),request:source?.text,workflow:ticket.workflow}) : told ? JSON.stringify({ ticket_id: ticket.id, assignment: ticket.assignments.length, ...retried })
       : JSON.stringify({ ticket_id: ticket.id, title: ticket.title, ...(brief ? { assignment: brief } : {}),
         ...(read ? { assignment_chars: chars, assignment_read: read } : {}), ...(card ? { trigger: card } : {}),
         ...(batch.length ? { batch } : {}), ...retried })
@@ -514,7 +515,7 @@ export class DshExecutor implements Executor {
       if (event.type !== 'user/message' || ticketId === undefined || event.data.source.kind !== 'dsh-superagent' || this.host.closing()) return
       const message = event.data
       void this.background(Promise.resolve().then(() => {
-        const read = this.host.store.tickets.get(ticketId)?.inputs.filter(input => input.kind === 'trigger' && !input.readAt
+        const read = this.host.store.tickets.get(ticketId)?.inputs.filter(input => ((input.kind === 'trigger' && !input.readAt) || (input.kind === 'note' && input.readAt === null))
           && this.host.sessions.promptedId(input.id) === message.id).map(input => input.id) ?? []
         if (read.length) this.host.engine.inputsRead(ticketId, read)
       }))
@@ -673,10 +674,22 @@ export class DshExecutor implements Executor {
     }
     // The worker may have reported while its turn ended; a blocked or failed report a person's message has lifted is stale.
     if (handedOff(current)) return
-    const last = agent.session.snapshotEvents().filter(event => event.type === 'assistant/message').at(-1)
+    const events = agent.session.snapshotEvents()
+    const last = events.filter(event => event.type === 'assistant/message').at(-1)
     const text = last?.type === 'assistant/message'
       ? last.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim() : ''
     const said = [text, stopped].filter(Boolean).join('\n\n')
+    if (idle.role === 'development' && current.workflow?.activeAssignmentId === idle.id && !current.attention) {
+      const reminder = current.inputs.find(input => input.id === developmentReminderId(idle.id))
+      if (reminder?.kind !== 'note' || !reminder.readAt) {
+        this.host.engine.requestDevelopmentHandoff(ticket.id, idle.id, developmentHandoff(idle, current.workflow, developmentBranch(current)))
+      } else {
+        const summary = ['Development handoff is blocked: the assigned worker ended its follow-up without delivering a verified open PR for this Spec.', said].filter(Boolean).join('\n\n')
+        const updated = this.host.engine.report(ticket.id, { state: 'blocked', summary, assignmentId: idle.id })
+        this.relay(resultRelay(updated, 'blocked', summary))
+      }
+      return
+    }
     this.host.store.atomic(() => {
       const before = latestReport(current)?.summary ?? ''
       const updated = this.host.engine.report(ticket.id, { state: 'waiting', summary: said || before, assignmentId:idle.id })

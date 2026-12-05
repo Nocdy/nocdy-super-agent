@@ -9,7 +9,7 @@ import { key } from './ids.ts'
 import { latestAssignment, type Decision, type Ticket, type Trigger } from './model.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
 import type { Tickets } from './tickets.ts'
-import { appendDecision, createWorkflow, issueRef, type WorkflowDecision, type WorkflowRole } from './workflow.ts'
+import { appendDecision, createWorkflow, developmentBranch, issueRef, returnedSpecReceipt, type WorkflowDecision, type WorkflowRole } from './workflow.ts'
 import { applySpecAction, applySpecHandback, applySpecReply, type ReviewReceipt, type SpecAction, type SpecTransition } from './workflow-spec.ts'
 
 const isAccept = (text: string) => /^(?:@[\w-]+\s+)?\/accept\s*$/i.test(text.trim())
@@ -108,7 +108,8 @@ export class WorkflowStages extends EnginePart {
 
   private context(ticket: Ticket) {
     const flow = ticket.workflow!
-    return { ticketId: ticket.id, assignmentId: flow.activeAssignmentId ?? latestAssignment(ticket)?.id ?? '', issue: issueRef(flow), proposer: flow.proposer, at: this.now() }
+    return { ticketId: ticket.id, assignmentId: flow.activeAssignmentId ?? latestAssignment(ticket)?.id ?? '', issue: issueRef(flow), proposer: flow.proposer, at: this.now(),
+      returnedReceiptId: returnedSpecReceipt(flow)?.receiptId }
   }
 
   specReport(ticketId: string, assignmentId: string, eventId: string, action: SpecAction): Ticket {
@@ -191,7 +192,7 @@ export class WorkflowStages extends EnginePart {
   private prContext(ticket: Ticket, eventId: string, actor: string, assignmentId?: string, maintainer = false): PrContext {
     const flow = ticket.workflow!
     return {
-      ticketId: ticket.id, repository: flow.repository, issue: flow.issue, bot: flow.bot, branch: `agent/${ticket.execution?.name ?? ticket.id}`,
+      ticketId: ticket.id, repository: flow.repository, issue: flow.issue, bot: flow.bot, branch: developmentBranch(ticket),
       proposer: flow.proposer, specVersion: flow.spec?.delivered?.fingerprint ?? '', eventId, actor, assignmentId, at: this.now(), maintainer, maintainerLogin: flow.maintainer
     }
   }
